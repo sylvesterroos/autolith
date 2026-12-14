@@ -1970,3 +1970,14 @@
   test-compaction-owner-idle-cancellation-refusal
   test-compaction-owner-finalization-errors
   test-compaction-owner-scheduled-controller)
+
+
+  (define-test-suite machine
+    test-machine-shell-execution
+    test-machine-search-execution
+    test-machine-command-denial
+    test-machine-unavailable
+    test-machine-duplicate-outcome
+    test-machine-lost-result-reconciliation
+    test-machine-lost-result-unknown
+    test-machine-typed-failures)

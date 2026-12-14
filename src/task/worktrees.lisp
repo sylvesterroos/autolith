@@ -208,8 +208,8 @@
 (-> task-worktree-command-writable-roots (tool-context) list)
 (defun task-worktree-command-writable-roots (context)
   "Return write scopes only for the checkout owned by this conversation."
-  (let* ((conversation  (tool-context-conversation context))
-         (parent        (conversation-parent-identifier conversation))
+    (let* ((conversation  (tool-context-conversation context))
+           (parent        (and conversation (conversation-parent-identifier conversation)))
          (configuration (tool-context-configuration context))
          (metadata      (and parent (conversation-identifier-path-fragment
                                      (conversation-identifier conversation))

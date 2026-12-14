@@ -1,0 +1,152 @@
+#+TITLE: World, clients, and execution machines
+#+STARTUP: content
+
+* Decision
+
+Autolith has one world server, any number of display clients, and separately
+paired execution machines. The world server owns the agent loop and durable
+world state. A machine owns only its local execution environment. A client owns
+presentation and local interaction state.
+
+The world server is also the default local machine for existing channels.
+Changing a channel's machine is explicit. Machine-affine tools accept a machine
+selector; omitting it uses the channel's selected machine. The resolved machine
+identity is part of the execution record.
+
+This is a single-user design. It does not introduce tenant identities or
+multi-user authorization.
+
+* Roles
+
+** World server
+
+The world server owns channels, participants, agent loops, provider requests,
+conversations, facts, agendas, missions, schedules, settings, approvals, machine
+pairings, channel machine selections, and authoritative execution records.
+Existing world hosts continue to own channels inside the server process. A world
+host is not an execution machine.
+
+The world server resolves machine affinity before execution. It never sends
+provider credentials or live Lisp objects to a machine.
+
+** Client
+
+Terminal, GUI, ACP, and scripted clients attach to channels through the world
+server. They render records, edit drafts, answer interactions, select files for
+upload, and choose machines. Clients do not own authoritative sessions or
+memories and do not execute agent tools implicitly.
+
+** Machine
+
+A machine is a paired execution endpoint with its own filesystem, processes,
+sandbox, workers, and machine-local integrations. A physical computer can host
+several machines when execution environments differ, such as Windows and a WSL
+distribution.
+
+The machine protocol carries portable requests and results. Filesystem paths,
+environment metadata, and subprocesses are local to the selected machine.
+Large or nonportable values use explicit artifacts rather than Lisp object
+serialization.
+
+* Execution routing
+
+The agent keeps its current planning, concurrency, and wire-order completion
+rules. After tool lookup and argument validation, the execution router selects
+one of two real backends:
+
+- the world machine executes in the world process;
+- a paired machine executes through the machine connection.
+
+The router does not transmit =tool-context=. That object contains the live
+conversation, agent, registry, callbacks, and image control authority. A remote
+request contains only the execution identifier, canonical tool name, detached
+arguments, machine workspace, and scoped execution policy.
+
+The initial machine-affine tool set is =shell.run=, =search.files=,
+=search.glob=, and =search.content=. It covers commands, filesystem reads,
+concurrent searches, portable results, and command permission prompts. Other
+tool families move onto the same boundary after this path passes its checks.
+
+* Availability and recovery
+
+A new call for an offline machine returns a typed =machine-unavailable= tool
+failure. The agent may select another attached machine. There is no implicit
+rerouting to a different filesystem.
+
+An accepted execution keeps its stable identity across transport interruptions.
+The machine reports its accepted and terminal operations when it reconnects.
+The world reconciles matching results. A lost result after a side effect is
+=unknown=, not a reason to repeat the operation. Cancellation is explicit and
+machine-process cleanup precedes a cancelled terminal result.
+
+Client disconnects do not cancel machine execution. World restarts reload the
+authoritative execution records before accepting new work for the same
+identities.
+
+* Security
+
+The world authenticates display clients and machines separately. Machines pair
+with the world and receive only their assigned channel and workspace authority.
+The world authorizes a command before dispatch. The machine applies its local
+path and sandbox policy independently.
+
+Provider credentials remain on the world server. Machine-local service
+credentials remain on that machine. Logs and durable records contain no
+credentials. The machine protocol has no evaluation method for the active world
+image.
+
+* Claude comparison
+
+Claude Code's public documentation separates interfaces from execution
+environments. Local, SSH, WSL, and cloud sessions select an environment. Remote
+Control adds interfaces to an existing local session while the Claude Code
+process and its tools continue on the original machine. Existing local sessions
+do not change environments when opened through another interface. Moving
+between local and cloud environments is explicit.
+
+Autolith keeps the environment selection and client continuity but not Claude's
+colocation of the agent loop and execution machine. Public Claude documentation
+does not specify a world-server or machine-daemon wire protocol.
+
+Sources retrieved on 2026-12-13:
+
+- [[https://code.claude.com/docs/en/how-claude-code-works.md][How Claude Code works]]
+- [[https://code.claude.com/docs/en/remote-control][Remote Control]]
+- [[https://code.claude.com/docs/en/desktop.md][Desktop application]]
+- [[https://code.claude.com/docs/en/desktop-wsl.md][Desktop in WSL]]
+- [[https://code.claude.com/docs/en/sessions.md][Manage sessions]]
+- [[https://code.claude.com/docs/en/claude-code-on-the-web.md][Claude Code in the cloud]]
+
+* Tracer bullet
+
+The first implementation is one production path through routing, authorization,
+a separate machine process, execution, portable results, and durable operation
+identities. It includes offline behavior and reconnection reconciliation for the
+operations it supports.
+
+This slice selects a machine per call. An omitted selector uses the local
+machine. Channel-level selection, client-protocol methods and pairing follow.
+The transport is the machine process's standard streams, which reach another
+computer through SSH. A remote call runs to its terminal result; a remote
+=async= job or reusable shell =session= fails explicitly until the job protocol
+crosses the boundary. The machine journal is durable. The world's pending
+records live in memory until world-side durability lands.
+
+Acceptance checks:
+
+1. The world hosts the channel and provider interaction while a separate process
+   executes a command on the selected machine.
+2. Searches return that machine's paths and contents, not the world's.
+3. Permission denial reaches the world without executing the command.
+4. An offline selection returns =machine-unavailable= without local execution.
+5. Duplicate delivery of a terminal result does not repeat execution or append a
+   second world outcome.
+6. A lost terminal result reconciles as completed or unknown from the machine's
+   journal, never through an unconditional retry.
+7. Existing local tool behavior, tool-wave completion order and asynchronous
+   shell behavior remain intact.
+
+Later tool migrations use this protocol rather than adding machine-specific
+methods to individual agent tools. Resource observations, writable resources,
+Lisp workers, MCP, browser integrations, and artifacts each require their own
+portable contract and acceptance checks.

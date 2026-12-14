@@ -824,14 +824,18 @@ Pruning runs with interrupts enabled, so garbage collection can proceed while
 it reads manifests and owner evidence. RECEIVE, when supplied, gets the
 artifact with interrupts disabled at the instant it is published, so a caller
 that releases it from an UNWIND-PROTECT cleanup never misses a published
-capture."
+  capture.
+  A context without a conversation, such as a machine execution, stores its evidence under the machine root."
   (shell-log-call-with-allocation-lock
    (tool-context-configuration context)
    (* *shell-log-capture-byte-limit* (if merge-output-p 1 2))
    (lambda ()
-    (let* ((configuration        (tool-context-configuration context))
+      (let* ((configuration        (tool-context-configuration context))
+           (conversation         (tool-context-conversation context))
            (root                 (if job (session-job-root-conversation-identifier job)
-                                     (conversation-identifier (tool-context-conversation context))))
+                                       (if conversation
+                                           (conversation-identifier conversation)
+                                           "machine")))
            (execution            (if job (session-job-execution-identifier job) (daemon-random-token)))
            (identifier           (idsmall:integer->base58
                                   (ironclad:octets-to-integer (ironclad:random-data 32))))

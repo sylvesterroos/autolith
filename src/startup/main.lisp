@@ -1538,6 +1538,27 @@ secure: traffic is unencrypted, so put a TLS proxy in front."
                 :permission-mode permission-mode
                 :remote-endpoint remote-endpoint)))))
 
+  (-> main--machine-command () clingon:command)
+  (defun main--machine-command ()
+    "Return the machine daemon sub-command definition."
+    (make-command
+     :name        "machine"
+     :description "run the tool-execution machine daemon for one directory"
+     :usage       "--directory PATH"
+     :options     (list (make-option ':string
+                                     :long-name   "directory"
+                                     :key         ':directory
+                                     :parameter   "PATH"
+                                     :description "the machine workspace directory"))
+     :handler
+     (lambda (command)
+       (when (command-arguments command)
+         (error 'configuration-error :message "machine accepts no arguments; use --directory PATH."))
+       (let ((directory (getopt* command ':directory)))
+         (unless (non-empty-string-p directory)
+           (error 'configuration-error :message "machine requires --directory PATH."))
+         (machine-daemon-main directory)))))
+
 (-> main--top-level-command () clingon:command)
 (defun main--top-level-command ()
   "Return Autolith's top-level command-line definition."
@@ -1569,6 +1590,7 @@ release and exits without starting a session.
                        (main--world-channel-command "detach" "detach a hosted channel from its terminal" ':detach)
                        (main--world-channel-command "pause" "pause a hosted channel" ':pause)
                        (main--world-start-command)
+                       (main--machine-command)
                        (main--world-stop-command))
    :handler
    (lambda (command)

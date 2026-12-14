@@ -33,6 +33,18 @@
    "maxItems" 64
    "description" "Supply exact host tool names to allow callbacks. The original authority applies."))
 
+  (-> default-tools--machine-property () json-object)
+  (defun default-tools--machine-property ()
+    "Return the schema of the optional machine selector argument."
+    (tool-string-property
+     "The name of an attached machine. Omit it to run on the local machine."))
+
+  (-> default-tools--machine-schema (json-object list) json-object)
+  (defun default-tools--machine-schema (properties required)
+    "Return a closed schema for PROPERTIES and REQUIRED names that accepts a machine selector."
+    (setf (gethash "machine" properties) (default-tools--machine-property))
+    (tool-object-schema properties required))
+
 (-> default-tools--required-form-schema (string) json-object)
 (defun default-tools--required-form-schema (description)
   "Return a closed schema containing FORMS, compilation mode, REPL, and async policy."
@@ -190,6 +202,7 @@ KNOWLEDGE-P enables proposition proofs and structured views in fact: resources."
             (tool-string-property "The working directory; defaults to the workspace, or the current named shell directory.")
             description (concatenate 'string description
                                      " Supply session to reuse one shell process; omit it for a one-shot command.")))
+      (setf (gethash "machine" properties) (default-tools--machine-property))
     (default-tools--register
      registry (list 'shell-run-tool "shell" "run" description
                     (tool-object-schema properties '("command")) :session-pool pool))
@@ -247,7 +260,7 @@ KNOWLEDGE-P enables proposition proofs and structured views in fact: resources."
          'search-files-tool
          "search" "files"
          "Fuzzy-search indexed workspace file paths. Use a short one- or two-term topic, filename, or path query."
-         (tool-object-schema
+         (default-tools--machine-schema
           (json-object
            "query" (tool-string-property
                     "A short fuzzy filename, topic, or path query.")
@@ -261,7 +274,7 @@ KNOWLEDGE-P enables proposition proofs and structured views in fact: resources."
          'search-glob-tool
          "search" "glob"
          "Filter indexed workspace paths with one literal glob such as **/*.lisp."
-         (tool-object-schema
+         (default-tools--machine-schema
           (json-object
            "pattern" (tool-string-property
                       "One literal glob matched against workspace-relative paths.")
@@ -276,7 +289,7 @@ KNOWLEDGE-P enables proposition proofs and structured views in fact: resources."
          "search" "content"
            "Search indexed workspace contents. Provide exactly one of query or patterns. Path filters go in constraints, for example '*.lisp src/ docs/ !tests/'."
          (let ((schema
-                 (tool-object-schema
+                 (default-tools--machine-schema
                   (json-object
                    "query" (tool-string-property
                               "Search text. One path filter may be written inline, for example '*.lisp symbol'; put several in constraints. A Lisp special variable name such as *limit* is searched as text.")

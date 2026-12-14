@@ -359,10 +359,11 @@
     :type          t
     :documentation "The named Lisp worker manager.")
    (conversation
-    :initarg       :conversation
-    :reader        tool-context-conversation
-    :type          conversation
-    :documentation "The conversation requesting the operation.")
+      :initarg       :conversation
+      :initform      nil
+      :reader        tool-context-conversation
+      :type          (option conversation)
+      :documentation "The conversation requesting the operation, or NIL on a machine.")
    (context-rule-generation
     :initarg       :context-rule-generation
     :initform      nil
@@ -673,6 +674,23 @@ Convert legacy IMAGE-ATTACHMENTS to ordered blocks after the text of CONTENT."
 
 (defgeneric tool-execute (tool context arguments)
   (:documentation "Execute TOOL with validated JSON ARGUMENTS inside CONTEXT."))
+
+  (defgeneric tool-registry-route (tool context arguments local-function)
+    (:documentation
+     "Execute TOOL with ARGUMENTS under CONTEXT locally through LOCAL-FUNCTION, or on a selected machine."))
+
+  (-> tool-registry--failure (string condition) tool-result)
+  (defun tool-registry--failure (name condition)
+    "Return the terminal failure for CONDITION raised while executing the tool called NAME."
+    (tool-failure
+     (format nil "~A failed: ~A" name condition)
+     :code     (tool-failure-code condition)
+     :details  (cond
+                ((typep condition 'self-correctable-error)
+                 (list :evaluation (self-correctable-error-sections condition)))
+                ((string= name "shell.run")
+                 (list :shell-invocation-diagnostic-p t)))
+     :denied-p (typep condition '(or tool-authority-denied command-authorization-unavailable))))
 
 (defgeneric tool-failure-summary (tool content)
   (:documentation
@@ -1673,19 +1691,13 @@ signals with the candidate canonical names."
                             (setf *telemetry-tool-corrects-previous-p* (and present-p (json-true-p value))))
                           (remhash "corrects_previous" arguments)))
                       (when *telemetry-tool-capture-p* (setf *telemetry-tool-arguments* arguments))
-                      (tool-execute-with-contracts tool context arguments)))))))
-      (active-image-corruption (condition)
-        (error condition))
-      (error (condition)
-        (tool-failure
-         (format nil "~A failed: ~A" canonical-name condition)
-         :code     (tool-failure-code condition)
-         :details  (cond
-                     ((typep condition 'self-correctable-error)
-                      (list :evaluation (self-correctable-error-sections condition)))
-                     ((string= canonical-name "shell.run")
-                      (list :shell-invocation-diagnostic-p t)))
-         :denied-p (typep condition '(or tool-authority-denied command-authorization-unavailable)))))))
+                        (tool-registry-route
+                         tool context arguments
+                          (lambda () (tool-execute-with-contracts tool context arguments)))))))))
+       (active-image-corruption (condition)
+         (error condition))
+       (error (condition)
+          (tool-registry--failure canonical-name condition)))))
 
 (-> tool-registry-execute-call
     (tool-registry json-object tool-context)
