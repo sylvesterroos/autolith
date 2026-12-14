@@ -576,6 +576,7 @@
                                           (:file "fact/resource-tests")
                                           (:file "papercut/resource-tests")
                                           (:file "tools/tests")
+                                          (:file "tools/web-provider-tests")
                                           (:file "search/tool-tests")
                                           (:file "generation/tests")
                                           (:file "management/repl-tests")

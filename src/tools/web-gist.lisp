@@ -16,10 +16,13 @@
            "The absolute HTTP or HTTPS URL of the page to retrieve."))
    '("url")))
 
-(-> web-gist--retrieve (string) string)
-(defun web-gist--retrieve (url)
-  "Fetch URL and return its Markdown representation."
-  (fetch-gist:markdown-from-url url))
+(-> web-gist--retrieve (string configuration) string)
+(defun web-gist--retrieve (url configuration)
+  "Return URL's Markdown through the extraction provider selected in CONFIGURATION."
+  (let ((name (config :web-extraction-provider configuration)))
+    (if (string= name "local")
+        (fetch-gist:markdown-from-url url)
+        (provider-web-extract (provider-authentication-provider configuration name) url))))
 
 (defmethod tool-execute ((tool web-gist-tool)
                          (context tool-context)
@@ -32,31 +35,31 @@
              :message   "web_extra.gist requires a non-empty string url."
              :tool-name "web_extra.gist"))
     (handler-case
-        (let* ((output            (web-gist--retrieve url))
-               (observed-at       (knowledge-now))
-               (overflow-function *tool-result-overflow-function*)
-               (content-object    nil)
-               (result
-                 (let ((*tool-result-overflow-function*
-                         (when overflow-function
-                           (lambda (text)
-                             (setf content-object (funcall overflow-function text))))))
-                   (tool-success output))))
-          (when (and (tool-context-conversation context)
-                     (tool-context-call-id context)
-                     (knowledge-capture-p (tool-context-configuration context)))
-            (conversation-append-record
-             (tool-context-conversation context)
-             (list :web-retrieval
-                   :tool "web_extra.gist"
-                   :url             url
-                   :call-id         (tool-context-call-id context)
-                   :result-digest   (fact-source-text-digest output)
-                   :output-digest   (fact-source-text-digest (tool-result-content result))
-                   :retained-length (bounded-string-prefix-length (length output))
-                   :content-object  content-object
-                   :observed-at     observed-at)))
-          result)
+          (let* ((output            (web-gist--retrieve url (tool-context-configuration context)))
+                 (observed-at       (knowledge-now))
+                 (overflow-function *tool-result-overflow-function*)
+                 (content-object    nil)
+                 (result
+                   (let ((*tool-result-overflow-function*
+                           (when overflow-function
+                             (lambda (text)
+                               (setf content-object (funcall overflow-function text))))))
+                     (tool-success output))))
+           (when (and (tool-context-conversation context)
+                      (tool-context-call-id context)
+                      (knowledge-capture-p (tool-context-configuration context)))
+             (conversation-append-record
+              (tool-context-conversation context)
+              (list :web-retrieval
+                    :tool "web_extra.gist"
+                    :url             url
+                    :call-id         (tool-context-call-id context)
+                    :result-digest   (fact-source-text-digest output)
+                    :output-digest   (fact-source-text-digest (tool-result-content result))
+                    :retained-length (bounded-string-prefix-length (length output))
+                    :content-object  content-object
+                    :observed-at     observed-at)))
+           result)
       (error (condition)
         (error 'tool-error
                :message   (format nil "web_extra.gist could not retrieve ~A: ~A"

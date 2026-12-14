@@ -532,3 +532,76 @@
                                 (equal "barrier" (json-get (aref messages 3) "tool_call_id")))
                            "The reloaded request pairs the complete reasoning sequence with the original call and output")))))))
   nil)
+
+
+;;;; -- Web Search --
+
+(-> test-openrouter-web-search () null)
+(defun test-openrouter-web-search ()
+  "Test OpenRouter's model-agnostic web plugin search route."
+  (let* ((configuration (openrouter-provider-test--configuration))
+         (root          (test-configuration-root configuration))
+         (provider      (openrouter-provider-create configuration))
+         (saved         (uiop:getenv *openrouter-environment-variable*))
+         (posts         nil))
+    (unwind-protect
+         (progn
+           (platform-unsetenv *openrouter-environment-variable*)
+           (api-key-credential-manager-save-key
+            (openrouter-credential-manager-create configuration)
+            "openrouter-search-key")
+           (test-call-with-function-replacements
+            (list
+             (list 'dexador:post
+                   (lambda (url &rest arguments)
+                     (push (list :url     url
+                                 :headers (getf arguments :headers)
+                                 :content (json-decode (getf arguments :content)))
+                           posts)
+                     (values
+                      (json-encode
+                       (json-object
+                        "choices"
+                        (json-array
+                         (json-object
+                          "message"
+                          (json-object
+                           "role"    "assistant"
+                           "content" "Lisp is a family of languages."
+                           "annotations"
+                           (json-array
+                            (json-object
+                             "type"         "url_citation"
+                             "url_citation" (json-object
+                                              "url"   "https://lisp.example/history"
+                                                "title" "Lisp history"))))))))
+                      200 nil))))
+            (lambda ()
+              (let ((output (provider-web-search
+                             provider
+                             (json-object "search_query"
+                                          (json-array (json-object "q" "lisp history")
+                                                      (json-object "q" "lisp dialects")))
+                             :conversation nil)))
+                (test-assert
+                 (and (search "Lisp is a family of languages." output)
+                      (search "Sources:" output)
+                      (search "- Lisp history (https://lisp.example/history)" output))
+                 "OpenRouter search returns the grounded answer and its cited sources"))))
+           (let* ((post    (first posts))
+                  (headers (getf post :headers))
+                  (content (getf post :content)))
+             (test-assert
+              (and (string= (getf post :url) *openrouter-chat-completions-endpoint*)
+                   (string= (rest (assoc "Authorization" headers :test #'string-equal))
+                            "Bearer openrouter-search-key")
+                   (string= (rest (assoc "X-OpenRouter-Title" headers :test #'string-equal))
+                            "Autolith")
+                   (string= (json-get content "model") "openrouter/auto")
+                   (equal (json-get (aref (json-get content "plugins") 0) "id") "web")
+                   (string= (json-get (aref (json-get content "messages") 0) "content")
+                            (format nil "lisp history~%lisp dialects")))
+              "the search request uses OpenRouter's web plugin with the submitted queries")))
+      (openrouter-provider-test--restore-environment *openrouter-environment-variable* saved)
+      (platform-delete-directory-tree *platform* root :validate t :if-does-not-exist ':ignore)))
+  nil)

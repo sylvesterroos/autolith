@@ -142,3 +142,71 @@
        :headers (anthropic--request-headers credentials request))
     (http-request-failed (condition)
       (provider-signal-transport-failure provider condition))))
+
+
+;;;; -- Web Search and Extraction --
+
+(-> kimi-code--web-request (kimi-code-provider string json-object) t)
+(defun kimi-code--web-request (provider path content)
+  "POST CONTENT to the regional Kimi Code PATH and return its decoded JSON value."
+  (call-with-credentials
+   (provider-credential-manager provider)
+   (lambda (credentials)
+     (json-decode
+      (dexador:post (concatenate 'string
+                                  (kimi-code-base-url (provider-configuration provider))
+                                  path)
+                    :headers         (openai-compatible--authenticated-headers
+                                      credentials
+                                      :accept       "application/json"
+                                      :content-type "application/json")
+                    :content         (json-encode content)
+                    :force-string    t
+                    :connect-timeout 10
+                    :read-timeout    60)))))
+
+(-> kimi-code--search-field (t string) string)
+(defun kimi-code--search-field (result name)
+  "Return RESULT's NAME as a string, or an empty string."
+  (if (json-object-p result)
+      (let ((value (json-get result name)))
+        (if (stringp value) value ""))
+      ""))
+
+(defmethod provider-web-search-available-p
+    ((provider kimi-code-provider) &key hosted-web-search-p)
+  "Return true because Kimi Code serves subscription search."
+  (declare (ignore provider hosted-web-search-p))
+  t)
+
+(defmethod provider-web-search ((provider kimi-code-provider) commands &key conversation)
+  "Search through Kimi Code's subscription search endpoint."
+  (declare (ignore conversation))
+  (with-output-to-string (out)
+    (loop for query in (provider--search-queries commands)
+          for document = (kimi-code--web-request
+                          provider "/search"
+                          (json-object "text_query" query "search_mode" "links"))
+          for results = (and (json-object-p document) (json-get document "search_results"))
+          do (unless (vectorp results)
+               (error 'tool-error
+                      :message   "Kimi Code search returned no result list."
+                      :tool-name "web.run"))
+             (format out "~&Results for ~A:~%" query)
+             (loop for result across results
+                   for index from 1
+                   do (format out "~D. ~A~%   ~A~%   ~A~%"
+                              index
+                              (kimi-code--search-field result "title")
+                              (kimi-code--search-field result "url")
+                              (kimi-code--search-field result "snippet"))))))
+
+(defmethod provider-web-extract ((provider kimi-code-provider) url)
+  "Extract URL through Kimi Code's subscription fetch endpoint."
+  (let* ((document (kimi-code--web-request provider "/fetch" (json-object "url" url)))
+         (markdown (and (json-object-p document) (json-get document "markdown"))))
+    (unless (non-empty-string-p markdown)
+      (error 'tool-error
+             :message   "Kimi Code extraction returned no Markdown."
+             :tool-name "web_extra.gist"))
+    markdown))

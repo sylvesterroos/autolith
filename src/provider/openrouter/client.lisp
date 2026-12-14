@@ -217,3 +217,68 @@ routes every request of the conversation to one provider from the first."
   (declare (ignore open-browser-p))
   (openrouter-api-key-login (provider-credential-manager provider)
                             :stream (or stream *standard-output*)))
+
+
+;;;; -- Web Search --
+
+(defmethod provider-web-search-available-p
+    ((provider openrouter-chat-completions-provider) &key hosted-web-search-p)
+  "Return true because OpenRouter serves model-agnostic web search."
+  (declare (ignore provider hosted-web-search-p))
+  t)
+
+(-> openrouter--search-text (string vector) string)
+(defun openrouter--search-text (content annotations)
+  "Return CONTENT followed by the sources cited in ANNOTATIONS."
+  (let ((sources (loop for annotation across annotations
+                       for citation = (and (json-object-p annotation)
+                                           (json-get annotation "url_citation"))
+                       for url = (and (json-object-p citation) (json-get citation "url"))
+                       when (non-empty-string-p url)
+                         collect (format nil "- ~A (~A)"
+                                         (or (json-get citation "title") url)
+                                         url))))
+    (if sources
+        (format nil "~A~%~%Sources:~%~{~A~^~%~}" content sources)
+        content)))
+
+(defmethod provider-web-search
+    ((provider openrouter-chat-completions-provider) commands &key conversation)
+  "Search through OpenRouter's model-agnostic web plugin."
+  (declare (ignore conversation))
+  (call-with-credentials
+   (provider-credential-manager provider)
+   (lambda (credentials)
+     (let* ((document
+              (json-decode
+               (dexador:post *openrouter-chat-completions-endpoint*
+                             :headers         (openai-compatible--authenticated-headers
+                                               credentials
+                                               :accept       "application/json"
+                                               :content-type "application/json"
+                                               :custom       *openrouter-request-headers*)
+                             :content         (json-encode
+                                               (json-object
+                                                "model" "openrouter/auto"
+                                                 "plugins" (json-array (json-object "id" "web"))
+                                                "messages" (json-array
+                                                            (json-object
+                                                             "role" "user"
+                                                             "content" (format nil "~{~A~^~%~}"
+                                                                               (provider--search-queries
+                                                                                commands))))))
+                             :force-string    t
+                             :connect-timeout 10
+                             :read-timeout    120)))
+            (choices     (and (json-object-p document) (json-get document "choices")))
+            (message     (and (vectorp choices)
+                              (plusp (length choices))
+                              (json-object-p (aref choices 0))
+                              (json-get (aref choices 0) "message")))
+            (content     (and (json-object-p message) (json-get message "content")))
+            (annotations (and (json-object-p message) (json-get message "annotations"))))
+       (unless (non-empty-string-p content)
+         (error 'tool-error
+                :message   "OpenRouter web search returned no text output."
+                :tool-name "web.run"))
+       (openrouter--search-text content (if (vectorp annotations) annotations #()))))))

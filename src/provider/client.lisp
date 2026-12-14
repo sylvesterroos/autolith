@@ -527,19 +527,6 @@ grew to 11392 of 11491 without it."
    (cons "thread-id" (conversation-identifier conversation))
    (cons "x-client-request-id" (conversation-identifier conversation))))
 
-(defgeneric provider-standalone-web-search-path (provider)
-  (:documentation "Return the standalone web search path relative to the Responses base of PROVIDER, or NIL."))
-
-(defmethod provider-standalone-web-search-path ((provider model-provider))
-  "Return NIL for providers without standalone web search."
-  (declare (ignore provider))
-  nil)
-
-(defmethod provider-standalone-web-search-path ((provider codex-subscription-provider))
-  "Return the standalone path for the ChatGPT subscription route."
-  (declare (ignore provider))
-  "/alpha/search")
-
 (defgeneric provider-web-search-request-headers (provider credentials conversation)
   (:documentation "Return authenticated standalone web search headers for PROVIDER."))
 
@@ -550,6 +537,76 @@ grew to 11392 of 11491 without it."
   "Return ChatGPT standalone web search headers."
   (provider--codex-request-headers
    provider credentials conversation :accept "application/json"))
+
+(defgeneric provider-web-search-available-p (provider &key hosted-web-search-p)
+  (:documentation "Return true when PROVIDER can execute standalone web search."))
+
+(defmethod provider-web-search-available-p ((provider model-provider) &key hosted-web-search-p)
+  "Return false for providers without a standalone search capability."
+  (declare (ignore provider hosted-web-search-p))
+  nil)
+
+(defgeneric provider-web-search (provider commands &key conversation)
+  (:documentation "Execute web COMMANDS through PROVIDER and return text for the model."))
+
+(defgeneric provider-web-extract (provider url)
+  (:documentation "Extract URL through PROVIDER and return Markdown."))
+
+(defgeneric provider-web-search-declaration (provider)
+  (:documentation "Return the wire declaration of web.run for PROVIDER's search capability."))
+
+(defmethod provider-web-search ((provider model-provider) commands &key conversation)
+  "Reject search on providers without a search capability."
+  (declare (ignore commands conversation))
+  (error 'tool-error
+         :message   (format nil "~A does not support web search." (provider-account-label provider))
+         :tool-name "web.run"))
+
+(defmethod provider-web-extract ((provider model-provider) url)
+  "Reject extraction on providers without an extraction capability."
+  (declare (ignore url))
+  (error 'tool-error
+         :message   (format nil "~A does not support web page extraction."
+                            (provider-account-label provider))
+         :tool-name "web_extra.gist"))
+
+(-> provider--search-queries (json-object) list)
+(defun provider--search-queries (commands)
+  "Return the search queries in COMMANDS, rejecting commands a search route cannot run."
+  (let ((unsupported (loop for key being the hash-keys of commands
+                           unless (string= key "search_query")
+                             collect key))
+        (queries     (json-get commands "search_query")))
+    (when unsupported
+      (error 'tool-error
+             :message   (format nil "This web search provider does not support ~{~A~^, ~}."
+                                (sort unsupported #'string<))
+             :tool-name "web.run"))
+    (unless (and (vectorp queries)
+                 (plusp (length queries))
+                 (every (lambda (query)
+                          (and (json-object-p query)
+                               (non-empty-string-p (json-get query "q"))))
+                        queries))
+      (error 'tool-error
+             :message   "This web search provider requires a search_query list of objects with a q string."
+             :tool-name "web.run"))
+    (loop for query across queries collect (json-get query "q"))))
+
+(-> provider--web-search-route (configuration (option model-provider)) (option model-provider))
+(defun provider--web-search-route (configuration selected-provider)
+  "Return the configured independent search provider or SELECTED-PROVIDER."
+  (let ((name (config :web-search-provider configuration)))
+    (if (zerop (length name))
+        selected-provider
+        (provider-authentication-provider configuration name))))
+
+(-> provider--web-search-usable-p (configuration model-provider) boolean)
+(defun provider--web-search-usable-p (configuration route)
+  "Return true when standalone search is enabled and ROUTE can run it."
+  (and (not (eq (config :web-search-mode configuration) ':disabled))
+       (provider-web-search-available-p route)
+       t))
 
 (defmethod provider-open-response-stream
     ((provider codex-subscription-provider)

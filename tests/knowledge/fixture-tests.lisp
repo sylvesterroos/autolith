@@ -237,8 +237,8 @@
          (when (= kind 2)
            (test-call-with-function-replacements
             (list (list 'web-gist--retrieve
-                        (lambda (url)
-                          (declare (ignore url))
+                         (lambda (url configuration)
+                           (declare (ignore url configuration))
                           route-text)))
             (lambda ()
               (let* ((conversation (knowledge-fixture-conversation fixture))

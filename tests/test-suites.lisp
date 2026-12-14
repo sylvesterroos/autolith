@@ -1165,7 +1165,8 @@
 
 (define-test-suite kimi-code-provider
   kimi-code-provider-test--registration-and-discovery
-  kimi-code-provider-test--request-and-transport)
+  kimi-code-provider-test--request-and-transport
+  kimi-code-provider-test--web-search-and-extraction)
 
 (define-test-suite copilot-provider
   copilot-test--authentication
@@ -1199,7 +1200,8 @@
   test-openrouter-cache-breakpoints
   test-openrouter-ephemeral-reasoning
   test-openrouter-context-suffix
-  test-openrouter-routing-environment)
+  test-openrouter-routing-environment
+  test-openrouter-web-search)
 
 (define-test-suite mistral-provider
   test-mistral-provider)
@@ -1253,7 +1255,9 @@
 
 (define-test-suite web-tool
   test-web-gist-tool
-  test-web-gist-retrieval)
+  test-web-gist-retrieval
+  test-web-search-routes
+  test-web-extraction-routes)
 
 (define-test-suite lisp-worker
   test-lisp-image-manifests

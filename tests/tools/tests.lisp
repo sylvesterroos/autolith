@@ -530,10 +530,10 @@
                      (json-array
                       (json-object "q" "current UTC date"))))
                   (provider (provider-create configuration))
-                  (request  (web--search-request context provider commands)))
+                  (request  (web--search-request provider conversation commands)))
               (test-assert
                (string=
-                (provider-standalone-web-search-endpoint provider)
+                  (provider--codex-web-search-endpoint provider)
                 "https://chatgpt.com/backend-api/codex/alpha/search")
                "web.run derives the standalone provider search endpoint")
              (test-assert
@@ -548,19 +548,19 @@
               (json-false-p (gethash "external_web_access" (json-get request "settings")))
               "cached web.run requests forbid direct web access")
              (let ((live-request
-                     (web--search-request
-                      context
-                      (provider-create (configuration-copy configuration :web-search-mode ':live))
-                      commands)))
+                       (web--search-request
+                        (provider-create (configuration-copy configuration :web-search-mode ':live))
+                        conversation
+                        commands)))
                (test-assert
                 (eq (json-get (json-get live-request "settings")
                               "external_web_access") t)
                 "live web.run requests permit direct web access"))
              (let ((indexed-request
-                     (web--search-request
-                      context
-                      (provider-create (configuration-copy configuration :web-search-mode ':indexed))
-                      commands)))
+                       (web--search-request
+                        (provider-create (configuration-copy configuration :web-search-mode ':indexed))
+                        conversation
+                        commands)))
                (test-assert
                 (string= (json-get (json-get indexed-request "settings")
                                    "external_web_access")

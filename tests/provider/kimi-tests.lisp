@@ -146,3 +146,81 @@
                   (null (kimi-code-provider-test--header-value "Authorization" headers)))
              "Messages streaming uses the regional endpoint and Kimi's x-api-key contract"))))))
   nil)
+
+
+;;;; -- Web Search and Extraction --
+
+(-> kimi-code-provider-test--web-search-and-extraction () null)
+(defun kimi-code-provider-test--web-search-and-extraction ()
+  "Test Kimi subscription search, extraction, and rejection of unsupported commands."
+  (with-test-configuration (configuration)
+    (with-test-environment (("KIMI_CODE_REGION" "global"))
+      (let* ((configuration (configuration-copy configuration
+                                                   :model          "k3.1-pro"
+                                                   :model-provider "kimi-code"))
+             (provider      (provider-create configuration))
+             (posts         nil))
+        (kimi-code-provider-test--save-credentials configuration)
+        (test-call-with-function-replacements
+         (list
+          (list 'dexador:post
+                (lambda (url &rest arguments)
+                  (push (list :url     url
+                              :headers (getf arguments :headers)
+                              :content (json-decode (getf arguments :content)))
+                        posts)
+                  (values (json-encode
+                           (if (uiop:string-suffix-p url "/search")
+                               (json-object
+                                "search_results"
+                                (json-array
+                                 (json-object "title"   "Common Lisp"
+                                              "url"     "https://lisp.example/spec"
+                                              "snippet" "The language specification.")))
+                               (json-object "markdown" "# Extracted")))
+                          200 nil))))
+         (lambda ()
+           (let ((output (provider-web-search
+                          provider
+                          (json-object "search_query"
+                                       (json-array (json-object "q" "common lisp")))
+                          :conversation nil)))
+             (test-assert
+              (and (search "Results for common lisp:" output)
+                   (search "1. Common Lisp" output)
+                   (search "https://lisp.example/spec" output)
+                   (search "The language specification." output))
+              "Kimi search returns each result's title, URL, and snippet"))
+           (test-assert
+            (string= (provider-web-extract provider "https://lisp.example/spec")
+                     "# Extracted")
+            "Kimi extraction returns the fetched page's Markdown")
+           (test-assert
+            (handler-case
+                (progn
+                  (provider-web-search
+                   provider (json-object "finance" (json-array)) :conversation nil)
+                  nil)
+              (tool-error (condition)
+                (test-object-contains-string-p condition "finance")))
+            "a command the Kimi route cannot run is rejected by name")
+           (test-assert
+            (handler-case
+                (progn (provider-web-search provider (json-object) :conversation nil) nil)
+              (tool-error (condition)
+                (test-object-contains-string-p condition "search_query")))
+            "a missing search query is rejected")))
+        (let ((search-post (second posts))
+              (fetch-post  (first posts)))
+          (test-assert
+           (and (string= (getf search-post :url) "https://api.kimi.ai/coding/v1/search")
+                (string= (kimi-code-provider-test--header-value
+                          "Authorization" (getf search-post :headers))
+                         "Bearer kimi-access-secret")
+                (equal (json-get (getf search-post :content) "text_query") "common lisp")
+                (equal (json-get (getf search-post :content) "search_mode") "links")
+                (string= (getf fetch-post :url) "https://api.kimi.ai/coding/v1/fetch")
+                (equal (json-get (getf fetch-post :content) "url")
+                       "https://lisp.example/spec"))
+           "search and extraction use the regional subscription endpoints with bearer auth")))))
+  nil)

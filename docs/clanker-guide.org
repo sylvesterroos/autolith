@@ -2042,6 +2042,29 @@ Supply an empty string to use OpenRouter's normal routing.
 Provider preference fields are sent as supplied, including =order=,
 =allow_fallbacks=, =only=, =ignore=, =sort=, and =max_price=.
 
+
+*** Web search and extraction providers
+
+=web.run= and =web_extra.gist= do not depend on the chat provider. Set
+=:web-search-provider= to the provider that executes =web.run=, or leave it empty
+to use the selected chat provider. Set =:web-extraction-provider= to the provider
+that extracts pages for =web_extra.gist=. The default =local= retrieves pages
+directly.
+
+- =chatgpt= searches with the complete Codex command surface.
+- =openrouter= searches through OpenRouter's model-agnostic =web= plugin with
+  =openrouter/auto=, which OpenRouter bills.
+- =kimi-code= searches and extracts through the Kimi Code subscription.
+- =local= extracts pages directly.
+
+Search routes other than =chatgpt= accept only the =search_query= command.
+
+#+BEGIN_SRC lisp
+(settings :web-search-provider "kimi-code" :web-extraction-provider "kimi-code")
+#+END_SRC
+
+=AUTOLITH_WEB_SEARCH_PROVIDER= and =AUTOLITH_WEB_EXTRACTION_PROVIDER= set the same
+values.
 ** Commands
 
 Put commands in =${XDG_CONFIG_HOME:-~/.config}/autolith/init.lisp= or load a

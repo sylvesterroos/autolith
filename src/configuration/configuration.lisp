@@ -336,6 +336,22 @@ exist yet, and is only put in directory form."
                                    (list ':cached ':indexed ':live ':disabled))
   :default                       ':cached)
 
+(define-setting :web-search-provider (string-setting)
+  :label                             "Web search provider"
+  :group                             :model
+  :documentation                     "The provider used for web.run, or an empty string to use the selected chat provider. Supported values include chatgpt, openrouter, and kimi-code."
+  :scope                             :durable
+  :environment                       "AUTOLITH_WEB_SEARCH_PROVIDER"
+  :default                           "")
+
+(define-setting :web-extraction-provider (string-setting)
+  :label                                 "Web extraction provider"
+  :group                                 :model
+  :documentation                         "The provider used by web_extra.gist. Use local for direct retrieval or kimi-code for Kimi extraction."
+  :scope                                 :durable
+  :environment                           "AUTOLITH_WEB_EXTRACTION_PROVIDER"
+  :default                               "local")
+
 (define-setting :context-window (derived-setting)
   :label                        "Context window"
   :group                        :model

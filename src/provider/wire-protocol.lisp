@@ -378,26 +378,64 @@ adjacent source items into one message. Do not move items in the sent request."
   "Return true if the current request to PROVIDER declares hosted search."
   (provider-hosted-web-search-tools-p (provider-request-hosted-tools provider)))
 
-(-> provider--standalone-web-search-base (configuration) (option string))
-(defun provider--standalone-web-search-base (configuration)
-  "Return the base of the configured Responses endpoint, or NIL if search is disabled or the endpoint is not a Responses URL."
-  (unless (eq (config :web-search-mode configuration) ':disabled)
-    (let ((endpoint (config :provider-endpoint configuration)))
-      (when (non-empty-string-p endpoint)
-        (let ((trimmed (string-right-trim '(#\/) endpoint)))
-          (when (uiop:string-suffix-p trimmed "/responses")
-            (subseq trimmed 0 (- (length trimmed) (length "/responses")))))))))
+(-> provider--codex-web-search-endpoint (model-provider) (option string))
+(defun provider--codex-web-search-endpoint (provider)
+  "Return the Codex standalone search URL for PROVIDER, or NIL."
+  (let ((endpoint (config :provider-endpoint (provider-configuration provider))))
+    (when (and (non-empty-string-p endpoint)
+               (uiop:string-suffix-p endpoint "/responses"))
+      (concatenate 'string
+                   (subseq endpoint 0 (- (length endpoint) (length "/responses")))
+                   "/alpha/search"))))
 
-(-> provider-standalone-web-search-endpoint
-    (model-provider &key (:hosted-web-search-p boolean))
-    (option string))
-(defun provider-standalone-web-search-endpoint
+(defmethod provider-web-search-available-p
+    ((provider codex-subscription-provider) &key hosted-web-search-p)
+  "Return true when Codex has a usable standalone search endpoint."
+  (declare (ignore hosted-web-search-p))
+  (if (provider--codex-web-search-endpoint provider) t nil))
+
+(-> provider--web-search-route-for (model-provider) model-provider)
+(defun provider--web-search-route-for (provider)
+  "Return the configured independent search provider or PROVIDER itself."
+  (provider--web-search-route (provider-configuration provider) provider))
+
+(-> provider-web-search-available-for-p
+    (model-provider &key (:hosted-web-search-p boolean)) boolean)
+(defun provider-web-search-available-for-p
     (provider &key (hosted-web-search-p (provider-request-hosted-web-search-p provider)))
-  "Return the usable standalone search URL for PROVIDER, or NIL."
-  (unless hosted-web-search-p
-    (when-let ((path (provider-standalone-web-search-path provider)))
-      (when-let ((base (provider--standalone-web-search-base (provider-configuration provider))))
-        (concatenate 'string base path)))))
+  "Return true when standalone search is enabled and the search route can run it."
+  (if hosted-web-search-p
+      nil
+      (provider--web-search-usable-p (provider-configuration provider)
+                                     (provider--web-search-route-for provider))))
+
+(-> provider--web-search-declaration-for (model-provider) json-object)
+(defun provider--web-search-declaration-for (provider)
+  "Return the web.run declaration for PROVIDER's search route."
+  (provider-web-search-declaration (provider--web-search-route-for provider)))
+
+(-> provider-request--web-run-namespaces
+    (model-provider vector &key (:hosted-web-search-p boolean))
+    vector)
+(defun provider-request--web-run-namespaces (provider namespaces &key hosted-web-search-p)
+  "Return NAMESPACES with web.run declared for the search route, or omitted when unavailable."
+  (let ((configuration (provider-configuration provider))
+        (route         (provider--web-search-route-for provider)))
+    (if (and (not hosted-web-search-p)
+             (provider--web-search-usable-p configuration route))
+        (let ((declaration (provider-web-search-declaration route)))
+          (provider-request--map-web-run
+           namespaces
+           (lambda (tool)
+             (if (provider-request--lazy-web-run-p tool)
+                 (if (provider-deferred-tool-loading-p provider)
+                     (let ((copy (json-object-copy tool)))
+                       (setf (gethash "description" copy)
+                             (json-get declaration "description"))
+                       copy)
+                     declaration)
+                 tool))))
+        (provider-request--without-web-run-namespaces namespaces))))
 
 (-> provider-request--without-web-run-namespaces (vector) vector)
 (defun provider-request--without-web-run-namespaces (tool-namespaces)
@@ -409,18 +447,17 @@ adjacent source items into one message. Do not move items in the sent request."
     vector)
 (defun provider-request-tool-namespaces
     (provider tool-namespaces &key (hosted-web-search-p (provider-request-hosted-web-search-p provider)))
-  "Return TOOL-NAMESPACES without web.run if standalone search is unavailable on PROVIDER."
-  (if (provider-standalone-web-search-endpoint provider :hosted-web-search-p hosted-web-search-p)
-      tool-namespaces
-      (provider-request--without-web-run-namespaces tool-namespaces)))
+  "Return TOOL-NAMESPACES with web.run declared for the search route, or omitted."
+  (provider-request--web-run-namespaces
+   provider tool-namespaces :hosted-web-search-p hosted-web-search-p))
 
 (-> provider-system-prompt ((option model-provider) configuration) string)
 (defun provider-system-prompt (provider configuration)
   "Render the system prompt for CONFIGURATION and the selected PROVIDER."
   (let ((hosted-web-search-p (and provider (provider-request-hosted-web-search-p provider))))
     (system-prompt configuration
-                   :web-run-p           (and provider
-                                             (provider-standalone-web-search-endpoint
+                    :web-run-p          (and provider
+                                             (provider-web-search-available-for-p
                                               provider :hosted-web-search-p hosted-web-search-p)
                                              t)
                    :hosted-web-search-p hosted-web-search-p)))
@@ -524,9 +561,9 @@ entry with supports_search_tool."
              (lambda (tool)
                (if (json-object-p (json-get tool "parameters"))
                    tool
-                   (let ((schema (web-run-provider-schema)))
-                     (setf (gethash "defer_loading" schema) t)
-                     schema))))))
+                   (let ((schema (provider--web-search-declaration-for provider)))
+                    (setf (gethash "defer_loading" schema) t)
+                    schema))))))
     output))
 
 (-> provider-tool-search-output-tools (json-object function) vector)
@@ -664,9 +701,9 @@ NIL leaves the service default in place."))
                       copy)
                     item)))
 
-(-> provider-request--project-web-run (vector &key (:deferred-p boolean)) vector)
-(defun provider-request--project-web-run (namespaces &key deferred-p)
-  "Replace the local web.run entry with a full declaration or a tool_search declaration."
+(-> provider-request--project-web-run (model-provider vector &key (:deferred-p boolean)) vector)
+(defun provider-request--project-web-run (provider namespaces &key deferred-p)
+  "Replace the local web.run entry with the search route's declaration or a tool_search declaration."
   (let* ((forced-namespace (and (consp *provider-tool-choice*) (first *provider-tool-choice*)))
          (lazy-web-p       (and deferred-p (not (equal forced-namespace "web"))))
          (discover-web-p   nil)
@@ -681,7 +718,7 @@ NIL leaves the service default in place."))
                  (setf discover-web-p t)
                  nil)
                 (t
-                 (web-run-provider-schema)))))))
+                 (provider--web-search-declaration-for provider)))))))
     ;; The wire encoder adds tool_search if there are other deferred namespaces.
     (if (and discover-web-p
              (notany (lambda (entry)
@@ -714,19 +751,19 @@ provider placement policy. Compaction uses the compaction instructions instead."
   (let* ((configuration       (provider-configuration provider))
          (hosted-tools        (provider-request-hosted-tools provider))
          (hosted-web-search-p (provider-hosted-web-search-tools-p hosted-tools))
-         (web-run-p           (and (provider-standalone-web-search-endpoint
+         (web-run-p           (and (provider-web-search-available-for-p
                                     provider :hosted-web-search-p hosted-web-search-p)
                                    t))
-         ;; The standalone search path is currently specialized only for Codex Responses.
          (request-namespaces  (if web-run-p tool-namespaces
                                   (provider-request--without-web-run-namespaces tool-namespaces)))
          (deferred-p          (and (typep provider 'codex-subscription-provider)
                                    (provider-deferred-tool-loading-p provider)))
          (effective-namespaces
            (concatenate 'vector
-                        (provider-request--project-web-run
-                         (provider-responses-request-namespaces provider request-namespaces)
-                         :deferred-p deferred-p)
+                         (provider-request--project-web-run
+                          provider
+                          (provider-responses-request-namespaces provider request-namespaces)
+                          :deferred-p deferred-p)
                         (coerce hosted-tools 'vector)))
          (delivery
            (unless compaction-p

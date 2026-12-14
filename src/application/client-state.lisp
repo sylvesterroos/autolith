@@ -209,7 +209,7 @@
   "Identify the registry generation and whether APPLICATION can offer web.run."
   (let ((provider (and (slot-boundp application 'provider) (application-provider application))))
     (format nil "~D~:[-~;+~]" *extension-registry-generation*
-            (and provider (provider-standalone-web-search-endpoint provider)))))
+             (and provider (provider-web-search-available-for-p provider)))))
 
 (-> application-client-state (application &key (:interactions list) (:usage list) (:pending-input list)) list)
 (defun application-client-state (application &key interactions pending-input

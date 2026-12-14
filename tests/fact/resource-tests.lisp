@@ -1270,8 +1270,8 @@
                          "a page this conversation never retrieved supports only the model's proposal"))
           (test-call-with-function-replacements
            (list (list 'web-gist--retrieve
-                       (lambda (url)
-                         (declare (ignore url))
+                        (lambda (url configuration)
+                          (declare (ignore url configuration))
                          "Agenda: be five minutes early to standup.")))
            (lambda ()
              (let* ((fetch-context (make-instance 'tool-context
@@ -1382,8 +1382,9 @@
                                    (declare (ignore context name output))
                                    nil))))
                    (list (list 'web-gist--retrieve
-                               (lambda (requested)
-                                 (test-assert (equal requested url) "the retriever receives the exact URL")
+                                (lambda (requested configuration)
+                                  (declare (ignore configuration))
+                                  (test-assert (equal requested url) "the retriever receives the exact URL")
                                  (when fail-p
                                    (error 'tool-error :tool-name "web_extra.gist" :message "Unavailable."))
                                  text))))

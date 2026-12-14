@@ -291,8 +291,34 @@ commit ba42e6866cef4baed7ad92c73e6be8cd42e49d8b."
   (json-object "type" "function"
                "name" "run"
                "description" (web-run-description)
+                "strict" (json-false)
+                "parameters" (web-run-parameters)))
+
+(-> web-search-provider-schema () json-object)
+(defun web-search-provider-schema ()
+  "Return the provider-independent web.run declaration for search-only routes."
+  (json-object "type" "function"
+               "name" "run"
+               "description" "Search the internet and return the most relevant results with their sources. Cite each source as a Markdown link near the claim it supports."
                "strict" (json-false)
-               "parameters" (web-run-parameters)))
+               "parameters" (web--object-schema
+                             (json-object
+                              "search_query"
+                              (web--array-schema
+                               (web--object-schema
+                                (json-object "q" (tool-string-property "Search query."))
+                                :required '("q"))
+                               "Query the internet search engine for a given list of queries.")))))
+
+(defmethod provider-web-search-declaration ((provider model-provider))
+  "Declare the provider-independent search commands for non-Codex search routes."
+  (declare (ignore provider))
+  (web-search-provider-schema))
+
+(defmethod provider-web-search-declaration ((provider codex-subscription-provider))
+  "Declare Codex's full web.run command surface."
+  (declare (ignore provider))
+  (web-run-provider-schema))
 
 (-> web--search-content-item (json-object (member :user :assistant)) (option json-object))
 (defun web--search-content-item (item role)
@@ -362,14 +388,14 @@ commit ba42e6866cef4baed7ad92c73e6be8cd42e49d8b."
     (t
      (json-false))))
 
-(-> web--search-request (tool-context model-provider json-object) json-object)
-(defun web--search-request (context provider commands)
-  "Return the standalone search request represented by COMMANDS."
+(-> web--search-request (model-provider conversation json-object) json-object)
+(defun web--search-request (provider conversation commands)
+  "Return the standalone Codex search request represented by COMMANDS."
   (let ((configuration (provider-configuration provider)))
     (json-object
      "id" (provider-session-id provider)
      "model" (config :model configuration)
-     "input" (web--search-history (tool-context-conversation context) configuration)
+     "input" (web--search-history conversation configuration)
      "commands" commands
      "settings"
      (json-object
@@ -377,43 +403,55 @@ commit ba42e6866cef4baed7ad92c73e6be8cd42e49d8b."
       "external_web_access" (web--external-web-access configuration))
      "max_output_tokens" 4000)))
 
-(-> web--search-route (tool-context) (values model-provider string))
-(defun web--search-route (context)
-  "Return the provider and standalone search URL for CONTEXT, or signal TOOL-ERROR."
-  (let* ((configuration (tool-context-configuration context))
-         (agent         (tool-context-agent context))
-         (provider      (if agent
-                            (agent-provider agent)
-                            (handler-case
-                                (and (configuration-model-selected-p configuration)
-                                     (provider--standalone-web-search-base configuration)
-                                     (provider-create configuration))
-                              (configuration-error () nil))))
-         (endpoint      (and provider (provider-standalone-web-search-endpoint provider))))
+(defmethod provider-web-search
+    ((provider codex-subscription-provider) commands &key conversation)
+  "Run COMMANDS through the ChatGPT standalone search endpoint."
+  (let ((endpoint (provider--codex-web-search-endpoint provider)))
     (unless endpoint
       (error 'tool-error
-             :message   "Standalone web search is unavailable for the selected provider and search mode."
+             :message   "Codex web search requires the configured ChatGPT Responses endpoint."
              :tool-name "web.run"))
-    (values provider endpoint)))
+    (with-credentials (credentials (provider-credential-manager provider))
+      (multiple-value-bind (body status headers)
+          (dexador:post endpoint
+                        :headers (provider-web-search-request-headers
+                                  provider credentials conversation)
+                        :content (json-encode
+                                  (web--search-request provider conversation commands)))
+        (declare (ignore headers))
+        (unless (= status 200)
+          (error 'tool-error
+                 :message   (format nil "Provider web search returned HTTP ~D." status)
+                 :tool-name "web.run"))
+        (let ((output (json-get (json-decode body) "output")))
+          (unless (non-empty-string-p output)
+            (error 'tool-error
+                   :message   "Provider web search returned no text output."
+                   :tool-name "web.run"))
+          output)))))
+
+(-> web--search-route (tool-context) model-provider)
+(defun web--search-route (context)
+  "Return the provider that executes web.run for CONTEXT, or signal TOOL-ERROR."
+  (let* ((agent         (tool-context-agent context))
+         (selected      (when agent (agent-provider agent)))
+         (configuration (if selected
+                            (provider-configuration selected)
+                            (tool-context-configuration context)))
+         (provider      (provider--web-search-route
+                         configuration
+                         (or selected
+                             (and (zerop (length (config :web-search-provider configuration)))
+                                  (provider-create configuration))))))
+    (unless (provider--web-search-usable-p configuration provider)
+      (error 'tool-error
+             :message   "Standalone web search is unavailable for the selected search provider and search mode."
+             :tool-name "web.run"))
+    provider))
 
 (defmethod tool-execute ((tool web-run-tool) (context tool-context) (arguments hash-table))
-  "Run one standalone web command batch on the selected provider."
+  "Run one web command batch on the configured search provider."
   (declare (ignore tool))
-  (multiple-value-bind (provider endpoint) (web--search-route context)
-    (with-credentials (credentials (provider-credential-manager provider))
-      (let ((conversation (tool-context-conversation context)))
-        (multiple-value-bind (body status headers)
-            (dexador:post endpoint
-                          :headers (provider-web-search-request-headers provider credentials conversation)
-                          :content (json-encode (web--search-request context provider arguments)))
-          (declare (ignore headers))
-          (unless (= status 200)
-            (error 'tool-error
-                   :message   (format nil "Provider web search returned HTTP ~D." status)
-                   :tool-name "web.run"))
-          (let ((output (json-get (json-decode body) "output")))
-            (unless (non-empty-string-p output)
-              (error 'tool-error
-                     :message   "Provider web search returned no text output."
-                     :tool-name "web.run"))
-            (tool-success output)))))))
+  (tool-success
+   (provider-web-search (web--search-route context) arguments
+                        :conversation (tool-context-conversation context))))

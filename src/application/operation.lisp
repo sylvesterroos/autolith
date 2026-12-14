@@ -214,7 +214,7 @@ local-user override."
        (or (not (typep tool 'web-run-tool))
            (and (slot-boundp application 'provider)
                 (when-let ((provider (application-provider application)))
-                  (not (null (provider-standalone-web-search-endpoint provider))))))))
+                   (provider-web-search-available-for-p provider))))))
 
 (-> application-operation--name-conflict (string) nil)
 (defun application-operation--name-conflict (name)
