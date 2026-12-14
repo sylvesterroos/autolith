@@ -34,9 +34,9 @@
   "Exercise device approval, opaque-token account identity, and region persistence."
   (test-call-with-temporary-root
    (lambda (root)
-     (let ((requests nil)
-           (poll-count 0)
-           (clock 0)
+     (let ((requests                                       nil)
+           (poll-count                                     0)
+           (clock                                          0)
            (*device-authentication-test-saved-credentials* nil))
        (flet ((request (&key method url headers content)
                 (push (list :method method :url url :headers headers :content content)
@@ -63,10 +63,10 @@
                 clock))
          (let* ((client
                   (kimi-code-device-authentication-client-create
-                   :oauth-host "https://auth.kimi.com"
+                   :oauth-host       "https://auth.kimi.com"
                    :request-function #'request
-                   :sleep-function #'pause
-                   :clock-function #'now
+                   :sleep-function   #'pause
+                   :clock-function   #'now
                    :browser-function (constantly t)))
                 (output (make-string-output-stream)))
            (test-assert
@@ -100,7 +100,7 @@
               (and code-request
                    (string= (getf code-request :content)
                             (format nil "client_id=~A" *kimi-code-oauth-client-id*)))
-               "the device request uses Kimi's public client without an unsupported scope")))))))
+              "the device request uses Kimi's public client without an unsupported scope")))))))
   nil)
 
 (-> kimi-code-device-test--reject-incomplete-authorization () null)
@@ -118,5 +118,5 @@
          (progn (device-authentication-request-code client) nil)
        (device-authentication-error (condition)
           (test-object-contains-string-p condition "omitted required fields")))
-       "a malformed Kimi device authorization signals a useful authentication error")
-  nil))
+     "a malformed Kimi device authorization signals a useful authentication error")
+   nil))

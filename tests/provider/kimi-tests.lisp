@@ -36,7 +36,7 @@
   (with-test-configuration (configuration)
     (with-test-environment (("KIMI_CODE_REGION" "global"))
       (let ((registration (provider-registration-find "kimi-code"))
-            (requests nil))
+            (requests     nil))
         (test-assert
          (and registration
               (eq (provider-registration-source registration) ':builtin)
@@ -80,7 +80,7 @@
                      '((:name "k3.1-pro" :context-window 1048576
                         :reasoning-efforts ("low" "high" "max"))
                        (:name "kimi-for-coding-highspeed" :context-window 262144)))
-               "discovery preserves independent model metadata and thinking efforts"))))
+              "discovery preserves independent model metadata and thinking efforts"))))
         (let* ((request (first requests))
                (authorization
                  (kimi-code-provider-test--header-value
@@ -107,15 +107,15 @@
     (with-test-environment (("KIMI_CODE_REGION" "global"))
       (let* ((configuration
                (configuration-copy configuration
-                                   :model           "k3.1-pro"
-                                   :model-provider  "kimi-code"
+                                   :model            "k3.1-pro"
+                                   :model-provider   "kimi-code"
                                    :reasoning-effort "high"))
-             (provider (provider-create configuration))
+             (provider     (provider-create configuration))
              (conversation (conversation-create configuration :identifier "kimi-request"))
              (credentials
                (kimi-code-provider-test--credentials
                 (configuration-kimi-code-auth-path configuration)))
-             (posts nil))
+             (posts        nil))
         (multiple-value-bind (request delivery)
             (provider-request-object provider conversation #())
           (declare (ignore delivery))
@@ -127,7 +127,7 @@
            (list
             (list 'dexador:post
                   (lambda (url &rest arguments)
-                    (push (list :url url
+                    (push (list :url     url
                                 :headers (getf arguments :headers)
                                 :content (getf arguments :content))
                           posts)
@@ -135,7 +135,7 @@
            (lambda ()
              (provider-open-response-stream
               provider request :credentials credentials :conversation conversation)))
-          (let* ((post (first posts))
+          (let* ((post    (first posts))
                  (headers (getf post :headers)))
             (test-assert
              (and (string= (getf post :url) "https://api.kimi.ai/coding/v1/messages")

@@ -101,11 +101,11 @@
                 (lambda ()
                   (dexador:get
                    (kimi-code-models-endpoint configuration)
-                   :headers (openai-compatible--authenticated-headers
-                             credentials :accept "application/json")
-                   :force-string t
+                   :headers         (openai-compatible--authenticated-headers
+                                     credentials :accept "application/json")
+                   :force-string    t
                    :connect-timeout 10
-                   :read-timeout 30)))
+                   :read-timeout    30)))
              (sb-sys:deadline-timeout ()
                (error 'configuration-error
                       :message "The Kimi Code model discovery endpoint could not be reached."))

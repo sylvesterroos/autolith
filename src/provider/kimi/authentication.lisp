@@ -11,19 +11,24 @@
 (defun kimi-code-region (&optional configuration)
   "Return the explicit or most recently authenticated Kimi Code region."
   (flet ((region-name (text)
-           (cond ((and text (string-equal text "mainland-cn")) ':mainland-cn)
-                 ((and text (string-equal text "global")) ':global)
-                 (t nil))))
-    (or (region-name (uiop:getenv "KIMI_CODE_REGION"))
-        (region-name
-         (ignore-errors
-          (string-trim
-           *line-whitespace*
-           (uiop:read-file-string
-              (if configuration
-                  (configuration-kimi-code-region-path configuration)
-                   (merge-pathnames "kimi-code-region" (config :state-root)))))))
-        ':global)))
+           (cond ((and text (string-equal text "mainland-cn"))
+                  ':mainland-cn)
+                 ((and text (string-equal text "global"))
+                  ':global)
+                 (t
+                  nil))))
+      (or (region-name (uiop:getenv "KIMI_CODE_REGION"))
+          (region-name
+           (handler-case
+               (string-trim
+                *line-whitespace*
+                (uiop:read-file-string
+                 (if configuration
+                     (configuration-kimi-code-region-path configuration)
+                     (merge-pathnames "kimi-code-region" (config :state-root)))))
+             ((or file-error configuration-missing) ()
+              nil)))
+          ':global)))
 
 (-> kimi-code--oauth-host-for-region ((member :global :mainland-cn)) string)
 (defun kimi-code--oauth-host-for-region (region)

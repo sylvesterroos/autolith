@@ -67,7 +67,7 @@
                "kimi-code-region"
                (uiop:pathname-directory-pathname
                 (credential-source-pathname (credential-manager-primary-source manager))))
-      :direction :output :if-exists :supersede :if-does-not-exist :create)
+       :direction :output :if-exists :supersede :if-does-not-exist :create)
     (write-string (if (eq (kimi-code-credential-manager-region manager) ':mainland-cn)
                       "mainland-cn"
                       "global")
@@ -99,7 +99,7 @@
   (apply #'make-instance 'kimi-code-device-authentication-client
          :issuer oauth-host :client-id client-id
          :device-code-path "/api/oauth/device_authorization"
-         :token-path "/api/oauth/token"
+         :token-path       "/api/oauth/token"
          (append (when request-function (list :request-function request-function))
                  (when poll-function (list :poll-function poll-function))
                  (when sleep-supplied-p (list :sleep-function sleep-function))
