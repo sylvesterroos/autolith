@@ -939,6 +939,16 @@ selects its own registration, rather than inheriting the previous provider."
   "Return Autolith's private Nous OAuth credential pathname."
   (merge-pathnames "nous-auth.sexp" (config :state-root configuration)))
 
+(-> configuration-kimi-code-auth-path (configuration) pathname)
+(defun configuration-kimi-code-auth-path (configuration)
+  "Return Autolith's private Kimi Code OAuth credential pathname."
+  (merge-pathnames "kimi-code-auth.sexp" (config :state-root configuration)))
+
+(-> configuration-kimi-code-region-path (configuration) pathname)
+(defun configuration-kimi-code-region-path (configuration)
+  "Return the pathname of Kimi Code's most recently authenticated region."
+  (merge-pathnames "kimi-code-region" (config :state-root configuration)))
+
 (-> configuration-api-keys-path (configuration) pathname)
 (defun configuration-api-keys-path (configuration)
   "Return Autolith's private OpenAI-compatible API-key pathname."
